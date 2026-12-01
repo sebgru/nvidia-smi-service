@@ -1,4 +1,4 @@
-FROM python:3.14-slim
+FROM python:3.15-slim
 # Debian-based slim image — required because nvidia-smi is a glibc binary
 # injected by the NVIDIA Container Toolkit, and Alpine (musl libc) cannot run it.
 #
