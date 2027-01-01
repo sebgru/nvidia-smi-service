@@ -14,6 +14,7 @@ _spec = importlib.util.spec_from_file_location(
 _mod = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_mod)
 
+driver_status = _mod.driver_status
 parse_gpu_csv = _mod.parse_gpu_csv
 parse_process_csv = _mod.parse_process_csv
 GPU_FIELDS = _mod.GPU_FIELDS
@@ -148,3 +149,38 @@ class TestAllowedQueryFields:
         assert "rm -rf /" not in _ALLOWED_QUERY_FIELDS
         assert "$(whoami)" not in _ALLOWED_QUERY_FIELDS
         assert "" not in _ALLOWED_QUERY_FIELDS
+
+
+class TestDriverStatus:
+    @staticmethod
+    def _host(tmp_path, loaded="595.112.13", target="libnvidia-ml.so.595.112.13"):
+        module = tmp_path / "version"
+        module.write_text(f"{loaded}\n")
+        (tmp_path / "libnvidia-ml.so.1").symlink_to(target)
+        return str(module), str(tmp_path)
+
+    def test_match(self, tmp_path):
+        assert driver_status(*self._host(tmp_path)) == {
+            "ok": True,
+            "loaded": "595.112.13",
+            "installed": "595.112.13",
+            "match": True,
+        }
+
+    def test_update_without_restart(self, tmp_path):
+        result = driver_status(*self._host(tmp_path, loaded="595.112.07"))
+        assert result["ok"] is True
+        assert result["match"] is False
+
+    def test_host_directory_not_mounted(self, tmp_path):
+        module, _ = self._host(tmp_path)
+        result = driver_status(module, str(tmp_path / "missing"))
+        assert result["ok"] is False
+        assert "match" not in result
+
+    def test_unexpected_link_target(self, tmp_path):
+        assert driver_status(*self._host(tmp_path, target="other"))["ok"] is False
+
+    def test_module_not_loaded(self, tmp_path):
+        _, libs = self._host(tmp_path)
+        assert driver_status(str(tmp_path / "missing"), libs)["ok"] is False

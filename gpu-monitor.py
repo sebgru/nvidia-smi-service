@@ -8,11 +8,19 @@ Usage: python3 server.py [--port 8765]
 import http.server
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.parse
 
 PORT = int(os.environ.get("GPU_MONITOR_PORT", "8765"))
+
+# Version of the kernel module that is loaded right now.
+LOADED_DRIVER_FILE = "/sys/module/nvidia/version"
+# The host's library directory, mounted read-only. The NVIDIA runtime injects the
+# driver libraries when a container starts, so a running container cannot see a
+# later host update. Mounting the directory (not one file) keeps the view current.
+HOST_LIB_DIR = os.environ.get("HOST_LIB_DIR", "/host-lib")
 
 # Allowlist of valid nvidia-smi --query-gpu field names.
 # The /query endpoint validates user input against this set so that
@@ -91,6 +99,33 @@ def _float_or_0(v: str) -> float:
         return float(v)
     except (ValueError, TypeError):
         return 0.0
+
+
+def driver_status(loaded_file: str, host_lib_dir: str) -> dict:
+    """Compare the loaded kernel module with the driver library installed on the host."""
+    try:
+        with open(loaded_file) as f:
+            loaded = f.read().strip()
+    except OSError:
+        return {"ok": False, "error": "loaded driver version not readable"}
+    try:
+        target = os.readlink(os.path.join(host_lib_dir, "libnvidia-ml.so.1"))
+    except OSError:
+        target = ""
+    found = re.search(r"\.so\.(\d+(?:\.\d+)+)$", target)
+    if not found:
+        return {
+            "ok": False,
+            "loaded": loaded,
+            "error": "installed driver version not readable; is HOST_LIB_DIR mounted?",
+        }
+    installed = found.group(1)
+    return {
+        "ok": True,
+        "loaded": loaded,
+        "installed": installed,
+        "match": loaded == installed,
+    }
 
 
 def run_nvidia_smi(*args):  # pragma: no cover
@@ -211,6 +246,7 @@ class GPUHandler(http.server.BaseHTTPRequestHandler):  # pragma: no cover
                         "GET /": "this help",
                         "GET /health": "health check",
                         "GET /version": "nvidia driver + CUDA version",
+                        "GET /driver": "loaded vs. installed driver version",
                         "GET /gpus": "all GPU stats as JSON array",
                         "GET /gpu/{index}": "single GPU",
                         "GET /processes": "running GPU processes",
@@ -223,6 +259,10 @@ class GPUHandler(http.server.BaseHTTPRequestHandler):  # pragma: no cover
         if path == "/version":
             data = run_nvidia_smi("--version")
             return self._json(data)
+
+        # Loaded vs. installed driver
+        if path == "/driver":
+            return self._json(driver_status(LOADED_DRIVER_FILE, HOST_LIB_DIR))
 
         # All GPUs
         if path == "/gpus":
