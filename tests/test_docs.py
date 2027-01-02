@@ -12,6 +12,7 @@ _CODE = (_ROOT / "gpu-monitor.py").read_text()
 _IMPLEMENTED_ENDPOINTS = [
     "/health",
     "/version",
+    "/driver",
     "/gpus",
     "/gpu/",
     "/processes",

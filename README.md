@@ -49,6 +49,7 @@ docker build -t nvidia-smi-service .
 | `GET /` | Service info and endpoint list |
 | `GET /health` | Health check (reports if nvidia-smi is reachable) |
 | `GET /version` | NVIDIA driver + CUDA version |
+| `GET /driver` | Loaded vs. installed driver version (`match: false` means the host needs a restart) |
 | `GET /gpus` | All GPU stats as JSON array |
 | `GET /gpu/{index}` | Single GPU stats (e.g. `/gpu/0`) |
 | `GET /processes` | Running GPU processes with PID, name, memory |
@@ -84,6 +85,25 @@ docker build -t nvidia-smi-service .
   ]
 }
 ```
+
+## Detecting a driver update that needs a restart
+
+A running container keeps the driver libraries it started with, so `nvidia-smi`
+can keep working here after the host driver was updated. `/driver` compares the
+loaded kernel module with the driver library installed on the host. It needs the
+host's library directory, mounted read-only:
+
+```yaml
+    volumes:
+      - /usr/lib/x86_64-linux-gnu:/host-lib:ro
+```
+
+```json
+{"ok": true, "loaded": "595.112.07", "installed": "595.112.13", "match": false}
+```
+
+Without the mount, `/driver` returns `"ok": false`; all other endpoints work
+unchanged. Set `HOST_LIB_DIR` to use a different path inside the container.
 
 ## Querying from another container
 
